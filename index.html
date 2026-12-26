@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deryanın Ütü Evi</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Nunito+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef3fb;--card:#fff;--ink:#17234d;--blue:#2f55c8;--yellow:#ffd45c}
+@media (prefers-color-scheme:dark){:root{--bg:#101731;--card:#1b2447;--ink:#eef3fb;--blue:#8aa6ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Nunito Sans",system-ui,sans-serif}
+.stripe{height:22px;background:repeating-linear-gradient(90deg,#2f55c8 0 18px,#fff 18px 26px,#ffd45c 26px 32px,#fff 32px 40px)}
+main{max-width:720px;margin:auto;padding:40px 20px}
+h1,h2{font-family:Fraunces,Georgia,serif;line-height:1.1}
+h1{font-size:clamp(2.4rem,9vw,4.4rem);margin:12px 0}
+h2{margin-top:48px}
+.name{font-weight:700;color:var(--blue)}
+li{margin-bottom:6px}
+.chat{background:var(--card);border-radius:18px;padding:18px}
+#log{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.msg{padding:10px 14px;border-radius:14px;max-width:85%;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:#2f55c8;color:#fff}
+input,textarea,button{width:100%;font:inherit;padding:12px;margin-top:8px;border-radius:10px;border:2px solid var(--blue);background:var(--card);color:var(--ink)}
+[hidden]{display:none!important}
+button{background:var(--yellow);color:#17234d;border-color:var(--yellow);font-weight:700;cursor:pointer}
+footer{text-align:center;padding:24px}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+header,#form{width:calc(100% - 32px);max-width:760px;margin:16px auto;border:3px solid var(--ink);background:var(--card)}
+header{padding:16px 24px}
+header h1{font-size:clamp(1.5rem,6vw,2.2rem);margin:0}
+main{flex:1;min-height:0;overflow-y:auto;width:100%;max-width:760px;padding:0 16px}
+#form{display:flex;gap:8px;padding:10px 16px;border-radius:40px}
+#form input,#form button{margin:0;min-width:0;border-radius:24px}
+#ad{flex:0 1 28%}
+#mesaj{flex:1}
+#form button{width:auto}
+#durum{text-align:center;margin:0}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header button{width:auto;margin:0}
+#ayarlar{width:calc(100% - 32px);max-width:760px;margin:0 auto 12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Deryanın Ütü Evi</h1>
+  <button type="button" id="ayarBtn" aria-expanded="false" aria-controls="ayarlar">Ayarlar</button>
+</header>
+<div id="ayarlar" hidden>
+  <button type="button" id="yonetici">Yönetici girişi</button>
+  <button type="button" id="bildirim">Bildirimleri aç</button>
+  <button type="button" id="cikis" hidden>Müşteri sayfasına dön</button>
+  <p id="bilgi" role="status"></p>
+</div>
+<main>
+  <h2 id="baslik" hidden></h2>
+  <form id="giris" hidden>
+    <input id="eposta" type="email" placeholder="E-posta" aria-label="E-posta" required>
+    <input id="sifre" type="password" placeholder="Şifre" aria-label="Şifre" required>
+    <button>Giriş yap</button>
+  </form>
+  <div id="liste"></div>
+  <div id="log" aria-live="polite"></div>
+</main>
+<p id="durum" role="status"></p>
+<form id="form">
+  <input id="ad" placeholder="Adınız" aria-label="Adınız" maxlength="40" required>
+  <input id="mesaj" placeholder="Mesajınızı yazın" aria-label="Mesajınız" maxlength="1000" autocomplete="off" required>
+  <button>Gönder</button>
+</form>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+// Firebase'in size verdiği ayarları buraya yapıştırın
+const firebaseConfig = {
+  apiKey: "BURAYA",
+  authDomain: "BURAYA",
+  databaseURL: "BURAYA",
+  projectId: "BURAYA",
+  appId: "BURAYA"
+};
+
+const $ = id => document.getElementById(id);
+const panel = location.hash === "#derya" || localStorage.getItem("yonetici") === "1";
+let cikisYap = async () => {};
+
+const destek = "Notification" in window && "serviceWorker" in navigator;
+if (destek) navigator.serviceWorker.register("sw.js");
+
+async function izinIste() {
+  if (!destek) return $("bilgi").textContent = "Bu tarayıcı bildirimi desteklemiyor.";
+  const sonuc = await Notification.requestPermission();
+  $("bilgi").textContent = sonuc === "granted" ? "Bildirimler açık." : "Bildirim izni verilmedi. Tarayıcının site ayarlarından açabilirsiniz.";
+}
+// Siteye girince izin iste; tarayıcı engellerse ilk dokunuşta tekrar dene
+if (destek && Notification.permission === "default") {
+  Notification.requestPermission();
+  addEventListener("click", () => {
+    if (Notification.permission === "default") izinIste();
+  }, { once: true });
+}
+
+async function bildir(ad, metin) {
+  if (!destek || Notification.permission !== "granted") return;
+  const sw = await navigator.serviceWorker.ready;
+  sw.showNotification("Yeni mesaj: " + ad, { body: metin });
+}
+
+$("ayarBtn").onclick = () => {
+  $("ayarlar").hidden = !$("ayarlar").hidden;
+  $("ayarBtn").setAttribute("aria-expanded", String(!$("ayarlar").hidden));
+};
+$("bildirim").onclick = izinIste;
+$("yonetici").hidden = panel;
+$("cikis").hidden = !panel;
+$("yonetici").onclick = () => location.hash = "derya";
+$("cikis").onclick = async () => {
+  await cikisYap();
+  localStorage.removeItem("yonetici");
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+};
+addEventListener("hashchange", () => location.reload());
+
+if (firebaseConfig.apiKey === "BURAYA") {
+  $("durum").textContent = "Mesajlaşma henüz kurulmadı.";
+  $("form").hidden = true;
+} else basla();
+
+function basla() {
+  const app = firebase.initializeApp(firebaseConfig, panel ? "derya" : "musteri");
+  const auth = app.auth(), db = app.database();
+  let secili = null, dinlenen = null, gorulen = null;
+  if (panel) cikisYap = () => auth.signOut();
+  const hata = () => $("durum").textContent = "İşlem yapılamadı. Bağlantınızı ve bilgileri kontrol edip tekrar deneyin.";
+
+  function sohbet(uid) {
+    if (dinlenen) dinlenen.off();
+    secili = uid;
+    $("log").textContent = "";
+    dinlenen = db.ref("chats/" + uid + "/messages");
+    dinlenen.on("child_added", k => {
+      const m = k.val(), d = document.createElement("div");
+      d.className = "msg" + ((m.from === "derya") === panel ? " me" : "");
+      d.textContent = m.text;
+      $("log").appendChild(d);
+      d.scrollIntoView({block: "nearest"});
+    }, hata);
+  }
+
+  if (panel) {
+    $("baslik").textContent = "Gelen mesajlar";
+    $("baslik").hidden = false;
+    $("ad").hidden = true;
+    $("ad").required = false;
+    auth.onAuthStateChanged(u => {
+      $("giris").hidden = !!u;
+      $("form").hidden = true;
+      if (!u) return;
+      db.ref("chats").on("value", hepsi => {
+        localStorage.setItem("yonetici", "1");
+        const ilk = gorulen === null;
+        if (ilk) gorulen = new Set();
+        hepsi.forEach(c => {
+          c.child("messages").forEach(k => {
+            if (gorulen.has(k.key)) return;
+            gorulen.add(k.key);
+            if (!ilk && k.val().from === "musteri") bildir(c.child("name").val() || "İsimsiz", k.val().text);
+          });
+        });
+        $("liste").textContent = "";
+        hepsi.forEach(c => {
+          const b = document.createElement("button");
+          b.textContent = c.child("name").val() || "İsimsiz";
+          b.onclick = () => { $("form").hidden = false; sohbet(c.key); };
+          $("liste").appendChild(b);
+        });
+      }, hata);
+    });
+    $("giris").onsubmit = e => {
+      e.preventDefault();
+      auth.signInWithEmailAndPassword($("eposta").value, $("sifre").value).catch(hata);
+    };
+  } else {
+    auth.onAuthStateChanged(u => {
+      if (u) sohbet(u.uid);
+      else auth.signInAnonymously().catch(hata);
+    });
+  }
+
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    const text = $("mesaj").value.trim();
+    if (!text || !secili) return;
+    try {
+      if (!panel) await db.ref("chats/" + secili + "/name").set($("ad").value.trim());
+      await db.ref("chats/" + secili + "/messages").push({ from: panel ? "derya" : "musteri", text });
+      $("mesaj").value = "";
+      $("durum").textContent = "";
+    } catch { hata(); }
+  };
+}
+</script>
+</body>
+</html>
